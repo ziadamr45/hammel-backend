@@ -1,48 +1,8 @@
 /**
- * YouTube Service using youtubei.js (pure JS, works everywhere)
- * No binary dependencies needed - works on any Node.js environment
+ * YouTube Service using youtubei.js
+ * Uses ESM top-level import since we're now an ESM module
  */
-
-import vm from 'vm';
-
-// Dynamic import for ESM-only module
-let Innertube: any = null;
-let Platform: any = null;
-
-async function loadYoutubeIJS() {
-  if (Innertube) return;
-  const ytjs = await import('youtubei.js');
-  Innertube = ytjs.Innertube;
-  Platform = ytjs.Platform;
-
-  // Provide JS evaluator for URL deciphering
-  Platform.load({
-    runtime: 'node',
-    server: true,
-    Cache: Platform.Cache,
-    sha1Hash: Platform.sha1Hash,
-    uuidv4: Platform.uuidv4,
-    eval: (data: { output: string }, env: Record<string, string>) => {
-      const code = data.output;
-      const wrappedCode = `(function() { ${code} })()`;
-      const context = vm.createContext({
-        URL: globalThis.URL,
-        URLSearchParams: globalThis.URLSearchParams,
-        encodeURIComponent: globalThis.encodeURIComponent,
-        decodeURIComponent: globalThis.decodeURIComponent,
-      });
-      return vm.runInNewContext(wrappedCode, context);
-    },
-    fetch: globalThis.fetch,
-    Request: globalThis.Request,
-    Response: globalThis.Response,
-    Headers: globalThis.Headers,
-    FormData: globalThis.FormData,
-    File: globalThis.File,
-    ReadableStream: Platform.ReadableStream,
-    CustomEvent: Platform.CustomEvent,
-  });
-}
+import { Innertube } from 'youtubei.js';
 
 export interface YouTubeFormat {
   formatId: string;
@@ -86,7 +46,7 @@ function extractVideoId(url: string): string | null {
   try {
     const urlObj = new URL(url);
     if (urlObj.hostname.includes('youtu.be')) {
-      return urlObj.pathname.slice(1);
+      return urlObj.pathname.slice(1).split(/[?&]/)[0] || null;
     }
     if (urlObj.pathname.includes('/shorts/')) {
       return urlObj.pathname.split('/shorts/')[1]?.split(/[?&]/)[0] || null;
@@ -102,8 +62,6 @@ function extractVideoId(url: string): string | null {
 
 // Main extraction function
 export async function extractYouTubeInfo(url: string): Promise<YouTubeExtractionResult> {
-  await loadYoutubeIJS();
-
   const emptyResult: YouTubeExtractionResult = {
     success: false, title: '', description: '', duration: 0, thumbnail: '',
     uploader: '', viewCount: 0, likeCount: 0, categories: [], isLive: false,
@@ -155,7 +113,7 @@ export async function extractYouTubeInfo(url: string): Promise<YouTubeExtraction
           mimeType: f.mime_type || 'video/mp4',
         });
       }
-    } catch { /* skip */ }
+    } catch { /* skip formats that fail to decipher */ }
   }
 
   // Process adaptive formats
@@ -231,7 +189,7 @@ export async function getYouTubeDownloadUrl(
   }
 
   const filename = info.title
-    ? `${info.title.replace(/[<>:"/\\|?*]/g, '')}.${format.ext}`
+    ? `${info.title.replace(/[<>:"/\\|?*]/g, '').substring(0, 200)}.${format.ext}`
     : `video.${format.ext}`;
 
   return { url: format.url, filename, ext: format.ext };

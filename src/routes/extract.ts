@@ -1,11 +1,18 @@
 /**
  * Extract Route - Analyze a URL and return video/file information
+ *
+ * Strategy:
+ * 1. YouTube URLs → youtubei.js (fast, no binary dependency)
+ * 2. ALL other URLs → yt-dlp (supports 1800+ platforms)
+ * 3. Direct file URLs → basic HEAD request info
+ *
+ * yt-dlp can handle virtually any video platform in the world.
  */
 
 import { Router, Request, Response } from 'express';
-import { extractYouTubeInfo } from '../services/youtube';
-import { extractWithYtDlp, isYtDlpAvailable } from '../services/yt-dlp';
-import { detectPlatform, isYouTubeUrl, isSocialMediaUrl } from '../utils/platform';
+import { extractYouTubeInfo } from '../services/youtube.js';
+import { extractWithYtDlp, isYtDlpAvailable } from '../services/yt-dlp.js';
+import { detectPlatform, isYouTubeUrl, isDirectFileUrl } from '../utils/platform.js';
 
 const router = Router();
 
@@ -59,7 +66,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     const platformInfo = detectPlatform(url);
 
-    // YouTube → use youtubei.js (no binary dependency)
+    // ===== Route 1: YouTube → youtubei.js =====
     if (isYouTubeUrl(url)) {
       const result = await extractYouTubeInfo(url);
 
@@ -101,77 +108,107 @@ router.post('/', async (req: Request, res: Response) => {
       });
     }
 
-    // Other social media → use yt-dlp
-    if (isSocialMediaUrl(url)) {
-      const ytDlpOk = await isYtDlpAvailable();
+    // ===== Route 2: Direct file URLs → try yt-dlp first, fallback to HEAD =====
+    // Even direct-looking URLs might be embed pages, so we try yt-dlp first
 
-      if (!ytDlpOk) {
-        return res.status(501).json({
-          success: false,
-          error: `منصة ${platformInfo.nameAr} مدعومة لكن خدمة الاستخراج غير متاحة حاليًا.`,
-          errorEn: `${platformInfo.nameEn} is supported but the extraction service is currently unavailable.`,
-          platform: platformInfo,
-        });
-      }
+    // ===== Route 3: ALL other URLs → yt-dlp =====
+    // yt-dlp supports 1800+ platforms - let it try any URL
+    const ytDlpOk = await isYtDlpAvailable();
 
+    if (ytDlpOk) {
       const result = await extractWithYtDlp(url);
 
-      if (!result.success) {
-        return res.status(422).json({
-          success: false,
-          error: result.error || 'لم نتمكن من تحليل هذا الرابط.',
-          platform: platformInfo,
+      if (result.success) {
+        const qualityOptions = buildQualityOptionsFromYtDlp(result.formats.allFormats);
+
+        return res.json({
+          success: true,
+          url,
+          filename: result.title || 'video',
+          extension: result.formats.best?.ext || 'mp4',
+          category: 'video',
+          mimeType: 'video/mp4',
+          fileSize: formatFileSize(result.formats.best?.filesizeApprox || result.formats.best?.filesize || null),
+          fileSizeBytes: result.formats.best?.filesizeApprox || result.formats.best?.filesize || null,
+          isDirectLink: false,
+          canPreview: true,
+          source: platformInfo.nameAr !== 'منصة أخرى' ? platformInfo.nameAr : result.platform,
+          thumbnailUrl: result.thumbnail || null,
+          extractorTitle: result.title,
+          extractorThumbnail: result.thumbnail,
+          extractorPlatform: platformInfo.key !== 'unknown' ? platformInfo : { key: result.platformKey, nameAr: result.platform, nameEn: result.platform },
+          extractorDuration: result.duration,
+          extractorUploader: result.uploader,
+          extractorViewCount: result.viewCount,
+          extractorLikeCount: result.likeCount,
+          extractorDescription: result.description,
+          qualityOptions,
+          needsExtractorDownload: true,
+          originalUrl: url,
+          extractor: 'yt-dlp',
         });
       }
 
-      const qualityOptions = buildQualityOptionsFromYtDlp(result.formats.allFormats);
+      // If yt-dlp failed but it looks like a direct file URL, return basic info
+      if (isDirectFileUrl(url)) {
+        return res.json({
+          success: true,
+          url,
+          filename: extractFilenameFromUrl(url),
+          extension: extractExtensionFromUrl(url),
+          category: 'unknown',
+          mimeType: null,
+          fileSize: null,
+          fileSizeBytes: null,
+          isDirectLink: true,
+          canPreview: false,
+          source: null,
+          thumbnailUrl: null,
+          qualityOptions: [],
+          needsExtractorDownload: false,
+          originalUrl: url,
+          extractor: null,
+        });
+      }
 
-      return res.json({
-        success: true,
-        url,
-        filename: result.title || 'video',
-        extension: result.formats.best?.ext || 'mp4',
-        category: 'video',
-        mimeType: 'video/mp4',
-        fileSize: formatFileSize(result.formats.best?.filesizeApprox || result.formats.best?.filesize || null),
-        fileSizeBytes: result.formats.best?.filesizeApprox || result.formats.best?.filesize || null,
-        isDirectLink: false,
-        canPreview: true,
-        source: platformInfo.nameAr,
-        thumbnailUrl: result.thumbnail || null,
-        extractorTitle: result.title,
-        extractorThumbnail: result.thumbnail,
-        extractorPlatform: platformInfo,
-        extractorDuration: result.duration,
-        extractorUploader: result.uploader,
-        extractorViewCount: result.viewCount,
-        extractorLikeCount: result.likeCount,
-        extractorDescription: result.description,
-        qualityOptions,
-        needsExtractorDownload: true,
-        originalUrl: url,
-        extractor: 'yt-dlp',
+      // yt-dlp failed for non-file URL
+      return res.status(422).json({
+        success: false,
+        error: result.error
+          ? `لم نتمكن من تحليل هذا الرابط: ${result.error.substring(0, 100)}`
+          : 'لم نتمكن من تحليل هذا الرابط. تأكد أنه رابط صحيح لفيديو أو ملف.',
+        errorEn: 'Could not analyze this URL. Make sure it is a valid video or file link.',
+        platform: platformInfo,
       });
     }
 
-    // Non-social URL - try HEAD request for direct link detection
-    return res.json({
-      success: true,
-      url,
-      filename: extractFilenameFromUrl(url),
-      extension: extractExtensionFromUrl(url),
-      category: 'unknown',
-      mimeType: null,
-      fileSize: null,
-      fileSizeBytes: null,
-      isDirectLink: false,
-      canPreview: false,
-      source: null,
-      thumbnailUrl: null,
-      qualityOptions: [],
-      needsExtractorDownload: false,
-      originalUrl: url,
-      extractor: null,
+    // yt-dlp not available - limited functionality
+    if (isDirectFileUrl(url)) {
+      return res.json({
+        success: true,
+        url,
+        filename: extractFilenameFromUrl(url),
+        extension: extractExtensionFromUrl(url),
+        category: 'unknown',
+        mimeType: null,
+        fileSize: null,
+        fileSizeBytes: null,
+        isDirectLink: true,
+        canPreview: false,
+        source: null,
+        thumbnailUrl: null,
+        qualityOptions: [],
+        needsExtractorDownload: false,
+        originalUrl: url,
+        extractor: null,
+      });
+    }
+
+    return res.status(501).json({
+      success: false,
+      error: 'خدمة استخراج الفيديو غير متاحة حاليًا.',
+      errorEn: 'Video extraction service is currently unavailable.',
+      platform: platformInfo,
     });
 
   } catch (error) {
@@ -243,7 +280,7 @@ function buildQualityOptions(formats: any[]): FormatOption[] {
       formatId: fmt.formatId,
       quality: fmt.quality || `${Math.round((fmt.bitrate || 0) / 1000)}kbps`,
       label: `${fmt.quality || `${Math.round((fmt.bitrate || 0) / 1000)}kbps`} (صوت فقط)`,
-      ext: fmt.ext || 'mp4',
+      ext: fmt.ext || 'mp3',
       hasVideo: false,
       hasAudio: true,
       height: null,
@@ -252,7 +289,7 @@ function buildQualityOptions(formats: any[]): FormatOption[] {
     });
   }
 
-  return options.slice(0, 12);
+  return options.slice(0, 15);
 }
 
 function buildQualityOptionsFromYtDlp(formats: any[]): FormatOption[] {
@@ -260,8 +297,8 @@ function buildQualityOptionsFromYtDlp(formats: any[]): FormatOption[] {
   const seenHeights = new Set<number>();
 
   const combined = formats
-    .filter(f => f.hasVideo && f.hasAudio && f.url)
-    .sort((a, b) => (b.height || 0) - (a.height || 0));
+    .filter((f: any) => f.hasVideo && f.hasAudio && f.url)
+    .sort((a: any, b: any) => (b.height || 0) - (a.height || 0));
 
   for (const fmt of combined) {
     if (fmt.height && !seenHeights.has(fmt.height)) {
@@ -281,8 +318,8 @@ function buildQualityOptionsFromYtDlp(formats: any[]): FormatOption[] {
   }
 
   const videoOnly = formats
-    .filter(f => f.hasVideo && !f.hasAudio && f.url)
-    .sort((a, b) => (b.height || 0) - (a.height || 0));
+    .filter((f: any) => f.hasVideo && !f.hasAudio && f.url)
+    .sort((a: any, b: any) => (b.height || 0) - (a.height || 0));
 
   for (const fmt of videoOnly) {
     if (fmt.height && !seenHeights.has(fmt.height)) {
@@ -302,15 +339,15 @@ function buildQualityOptionsFromYtDlp(formats: any[]): FormatOption[] {
   }
 
   const audioOnly = formats
-    .filter(f => !f.hasVideo && f.hasAudio && f.url)
-    .sort((a, b) => (b.abr || 0) - (a.abr || 0));
+    .filter((f: any) => !f.hasVideo && f.hasAudio && f.url)
+    .sort((a: any, b: any) => (b.abr || 0) - (a.abr || 0));
 
   for (const fmt of audioOnly.slice(0, 3)) {
     options.push({
       formatId: fmt.formatId,
       quality: `${Math.round(fmt.abr || 0)}kbps`,
       label: `${Math.round(fmt.abr || 0)}kbps (صوت فقط)`,
-      ext: fmt.ext || 'mp4',
+      ext: fmt.ext || 'mp3',
       hasVideo: false,
       hasAudio: true,
       height: null,
@@ -319,7 +356,7 @@ function buildQualityOptionsFromYtDlp(formats: any[]): FormatOption[] {
     });
   }
 
-  return options.slice(0, 12);
+  return options.slice(0, 15);
 }
 
 function extractFilenameFromUrl(url: string): string {

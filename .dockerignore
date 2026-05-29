@@ -3,6 +3,3 @@ dist
 *.log
 .env
 .env.local
-.git
-.github
-*.md

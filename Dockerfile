@@ -1,12 +1,16 @@
 # Hammel w Engez - Backend API Server
-# Single-stage build for Railway/Render deployment
+# Single-stage build for Railway deployment
 
 FROM node:20-slim
 
-# Install Python and yt-dlp in one step
+# Install Python, yt-dlp, and curl (for healthcheck)
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 python3-pip python3-venv && \
-    python3 -m pip install --no-cache-dir --break-system-packages yt-dlp && \
+    apt-get install -y --no-install-recommends \
+      python3 python3-pip python3-venv \
+      curl ca-certificates && \
+    python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir yt-dlp && \
+    ln -s /opt/venv/bin/yt-dlp /usr/local/bin/yt-dlp && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
@@ -19,8 +23,8 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Install dependencies
-RUN npm install --production=false
+# Install ALL dependencies (need dev for TypeScript build)
+RUN npm install
 
 # Copy source code
 COPY tsconfig.json ./
@@ -30,14 +34,14 @@ COPY src/ ./src/
 RUN npm run build
 
 # Remove dev dependencies
-RUN npm prune --production
+RUN npm prune --omit=dev
 
-# Expose port
+# Expose port (Railway will override with PORT env)
 EXPOSE 3031
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-  CMD curl -f http://localhost:3031/api/health || exit 1
+  CMD curl -f http://localhost:${PORT:-3031}/api/health || exit 1
 
 # Start the server
-CMD ["npm", "start"]
+CMD ["node", "dist/index.js"]

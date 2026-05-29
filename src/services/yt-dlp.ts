@@ -1,7 +1,7 @@
 /**
  * yt-dlp Service
  * Handles video extraction using yt-dlp binary
- * Falls back gracefully if yt-dlp is not installed
+ * yt-dlp supports 1800+ platforms - we let it try ANY URL
  */
 
 import { spawn } from 'child_process';
@@ -73,7 +73,12 @@ export async function isYtDlpAvailable(): Promise<boolean> {
   });
 }
 
-// Extract video info using yt-dlp
+// Reset availability cache (for testing)
+export function resetYtDlpAvailability(): void {
+  ytDlpAvailable = null;
+}
+
+// Extract video info using yt-dlp - works for 1800+ platforms
 export function extractWithYtDlp(url: string): Promise<ExtractionResult> {
   return new Promise((resolve) => {
     const args = [
@@ -124,8 +129,8 @@ export function extractWithYtDlp(url: string): Promise<ExtractionResult> {
             vbr: f.vbr || null,
             abr: f.abr || null,
             url: f.url || '',
-            hasVideo: f.vcodec && f.vcodec !== 'none',
-            hasAudio: f.acodec && f.acodec !== 'none',
+            hasVideo: !!(f.vcodec && f.vcodec !== 'none'),
+            hasAudio: !!(f.acodec && f.acodec !== 'none'),
           }));
 
         const combinedFormats = allFormats.filter(f => f.hasVideo && f.hasAudio && f.url);
@@ -149,7 +154,10 @@ export function extractWithYtDlp(url: string): Promise<ExtractionResult> {
           snapchat: 'سناب شات', vimeo: 'فيميو', dailymotion: 'ديلي موشن',
           reddit: 'ريديت', twitch: 'تويتش', soundcloud: 'ساوند كلاود',
           bilibili: 'بيليبيلي', likee: 'لايكي', kwai: 'كواي',
-          pinterest: 'بنترست',
+          pinterest: 'بنترست', rumble: 'رامبل', odysee: 'أوديسي',
+          kick: 'كيك', streamable: 'ستريمابل', tumblr: 'تمبلر',
+          patreon: 'باتريون', weibo: 'ويبو', youku: 'يوكو',
+          niconico: 'نيكو نيكو',
         };
 
         const extractorKey = info.extractor_key?.toLowerCase() || '';

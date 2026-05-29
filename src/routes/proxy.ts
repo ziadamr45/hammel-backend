@@ -1,12 +1,13 @@
 /**
  * Proxy Download Route - Stream file from CDN to browser
  * This avoids CORS issues when downloading from social media CDNs
+ * Supports ALL platforms via yt-dlp
  */
 
 import { Router, Request, Response } from 'express';
-import { getYouTubeDownloadUrl } from '../services/youtube';
-import { getDownloadUrl, isYtDlpAvailable } from '../services/yt-dlp';
-import { isYouTubeUrl, isSocialMediaUrl } from '../utils/platform';
+import { getYouTubeDownloadUrl } from '../services/youtube.js';
+import { getDownloadUrl, isYtDlpAvailable } from '../services/yt-dlp.js';
+import { isYouTubeUrl } from '../utils/platform.js';
 
 const router = Router();
 
@@ -31,7 +32,8 @@ router.get('/', async (req: Request, res: Response) => {
       }
       downloadUrl = result.url;
       ext = result.ext;
-    } else if (isSocialMediaUrl(url)) {
+    } else {
+      // ALL other platforms → yt-dlp
       const ytDlpOk = await isYtDlpAvailable();
       if (!ytDlpOk) {
         return res.status(501).json({ success: false, error: 'Extraction service unavailable' });
@@ -43,8 +45,6 @@ router.get('/', async (req: Request, res: Response) => {
       }
       downloadUrl = result.downloadUrl;
       ext = result.ext;
-    } else {
-      return res.status(400).json({ success: false, error: 'Unsupported URL type' });
     }
 
     // Step 2: Stream the file from CDN to browser
@@ -55,7 +55,6 @@ router.get('/', async (req: Request, res: Response) => {
         'Referer': new URL(url).origin + '/',
       },
       redirect: 'follow',
-      // @ts-ignore - signal timeout
       signal: AbortSignal.timeout(300000), // 5 min timeout
     });
 
@@ -76,7 +75,6 @@ router.get('/', async (req: Request, res: Response) => {
       res.setHeader('Content-Length', contentLength);
     }
     res.setHeader('Cache-Control', 'no-cache');
-    // CORS headers
     res.setHeader('Access-Control-Allow-Origin', '*');
 
     if (!fileRes.body) {
@@ -84,7 +82,6 @@ router.get('/', async (req: Request, res: Response) => {
     }
 
     // Stream the body to the response
-    // @ts-ignore - ReadableStream to Node stream
     const reader = fileRes.body.getReader();
 
     try {

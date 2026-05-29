@@ -3,7 +3,7 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { isYtDlpAvailable } from '../services/yt-dlp';
+import { isYtDlpAvailable } from '../services/yt-dlp.js';
 
 const router = Router();
 
@@ -16,15 +16,7 @@ router.get('/', async (req: Request, res: Response) => {
     version: '1.0.0',
     capabilities: {
       youtube: true,           // Always available via youtubei.js
-      tiktok: ytDlpOk,         // Requires yt-dlp
-      facebook: ytDlpOk,
-      instagram: ytDlpOk,
-      twitter: ytDlpOk,
-      vimeo: ytDlpOk,
-      reddit: ytDlpOk,
-      soundcloud: ytDlpOk,
-      pinterest: ytDlpOk,
-      snapchat: ytDlpOk,
+      ytDlp: ytDlpOk,         // Required for ALL other platforms
       '1800+ platforms': ytDlpOk,
     },
     ytDlpAvailable: ytDlpOk,

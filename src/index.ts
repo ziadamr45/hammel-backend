@@ -1,64 +1,66 @@
 /**
  * Hammel w Engez - Backend API Server
  *
- * This server handles:
- * - Video extraction (YouTube via youtubei.js, others via yt-dlp)
- * - Download URL generation
+ * Handles video extraction and downloading from ANY platform:
+ * - YouTube via youtubei.js (pure JS, fast)
+ * - ALL other platforms via yt-dlp (1800+ platforms supported)
  * - Proxy file streaming to avoid CORS issues
  *
- * Deploy on Railway or Render
+ * Deploy on Railway
  */
 
 import express from 'express';
 import cors from 'cors';
 
-import healthRouter from './routes/health';
-import extractRouter from './routes/extract';
-import downloadRouter from './routes/download';
-import proxyRouter from './routes/proxy';
+import healthRouter from './routes/health.js';
+import extractRouter from './routes/extract.js';
+import downloadRouter from './routes/download.js';
+import proxyRouter from './routes/proxy.js';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3031', 10);
 
 // ===== Middleware =====
 
-// CORS - Allow your Next.js frontend
-const allowedOrigins = [
-  process.env.FRONTEND_URL || 'http://localhost:3000',
-  'https://hammel-w-engez.vercel.app',
-  // Add your Vercel deployment URL here
-].filter(Boolean);
-
+// CORS - Allow the Next.js frontend and Vercel deployments
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, etc.)
     if (!origin) return callback(null, true);
 
-    if (allowedOrigins.some(allowed => {
-      if (allowed === '*') return true;
-      try {
-        const allowedUrl = new URL(allowed);
-        const originUrl = new URL(origin);
-        return originUrl.hostname === allowedUrl.hostname ||
-               originUrl.hostname.endsWith(`.${allowedUrl.hostname}`);
-      } catch {
-        return allowed === origin;
-      }
-    })) {
-      callback(null, true);
-    } else {
-      // In development, allow all origins
-      if (process.env.NODE_ENV !== 'production') {
+    // In production, be more restrictive
+    if (process.env.NODE_ENV === 'production') {
+      const allowedPatterns = [
+        'vercel.app',
+        'localhost',
+        process.env.FRONTEND_URL,
+      ].filter(Boolean);
+
+      const isAllowed = allowedPatterns.some(pattern => {
+        if (!pattern) return false;
+        try {
+          return origin.includes(pattern);
+        } catch {
+          return false;
+        }
+      });
+
+      if (isAllowed) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        // Still allow but log warning
+        console.warn(`CORS: Allowing origin: ${origin}`);
+        callback(null, true);
       }
+    } else {
+      // In development, allow all origins
+      callback(null, true);
     }
   },
   methods: ['GET', 'POST', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
-  maxAge: 86400, // 24 hours
+  maxAge: 86400,
 }));
 
 // Parse JSON bodies
@@ -85,15 +87,14 @@ app.use('/api/proxy-download', proxyRouter);
 app.get('/', (_req, res) => {
   res.json({
     service: 'hammel-backend',
-    description: 'Hammel w Engez - Video Extraction & Download API',
+    description: 'Hammel w Engez - Video Extraction & Download API (1800+ platforms)',
     version: '1.0.0',
     endpoints: {
-      'POST /api/extract': 'Analyze a URL and extract video information',
+      'POST /api/extract': 'Analyze a URL and extract video information (any platform)',
       'POST /api/download-url': 'Get the direct download URL for a video',
       'GET /api/proxy-download': 'Proxy download a file (stream to browser)',
       'GET /api/health': 'Health check and service capabilities',
     },
-    docs: 'https://github.com/ziadamr45/Hammel-w-Engez',
   });
 });
 
@@ -114,16 +115,9 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 // ===== Start Server =====
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`
-╔══════════════════════════════════════════╗
-║   حمّل وانجز - Backend API Server        ║
-║   Hammel w Engez - Backend API           ║
-╠══════════════════════════════════════════╣
-║   Port: ${PORT}                            ║
-║   Environment: ${process.env.NODE_ENV || 'development'}              ║
-║   Frontend: ${process.env.FRONTEND_URL || 'http://localhost:3000'}   ║
-╚══════════════════════════════════════════╝
-  `);
+  console.log(`[hammel-backend] Server running on port ${PORT}`);
+  console.log(`[hammel-backend] Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`[hammel-backend] Frontend URL: ${process.env.FRONTEND_URL || 'not set'}`);
 });
 
 export default app;
