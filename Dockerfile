@@ -1,22 +1,12 @@
 # Hammel w Engez - Backend API Server
-# Multi-stage build for Railway/Render deployment
+# Single-stage build for Railway/Render deployment
 
-# ===== Stage 1: Install yt-dlp =====
-FROM python:3.12-slim AS yt-dlp-stage
-
-RUN pip install --no-cache-dir yt-dlp
-
-# ===== Stage 2: Build the app =====
 FROM node:20-slim
 
-# Install yt-dlp from previous stage
-COPY --from=yt-dlp-stage /usr/local/bin/yt-dlp /usr/local/bin/yt-dlp
-COPY --from=yt-dlp-stage /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
-
-# Install Python runtime (needed for yt-dlp)
+# Install Python and yt-dlp in one step
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 && \
-    ln -sf /usr/local/bin/yt-dlp /usr/bin/yt-dlp && \
+    apt-get install -y --no-install-recommends python3 python3-pip python3-venv && \
+    python3 -m pip install --no-cache-dir --break-system-packages yt-dlp && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
