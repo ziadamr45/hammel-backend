@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: hammel-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3031
+      - key: FRONTEND_URL
+        # Set this to your Vercel URL
+        # sync: false
+    healthCheckPath: /api/health

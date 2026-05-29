@@ -1,0 +1,23 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "npm start"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
+
+[[deploy.env]]
+name = "NODE_ENV"
+value = "production"
+
+[[deploy.env]]
+name = "PORT"
+value = "3031"
+
+[[deploy.env]]
+name = "FRONTEND_URL"
+# Set this in Railway dashboard to your Vercel URL
+# e.g. https://hammel-w-engez.vercel.app
